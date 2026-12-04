@@ -31,8 +31,16 @@ _drift_detector = DriftDetector(
 @router.post("/index")
 def index_document(req: IndexRequest):
     # Keep the public demo from filling the free-tier database.
+    # The cap is on how many documents are stored. Re-indexing an id that already exists
+    # replaces that document and does not grow the collection, so it is allowed at the limit
+    # (it used to be refused with 429, leaving a full demo unable to correct any document).
     if vector_store.count() >= int(os.getenv("MAX_DOCS", "200")):
-        raise HTTPException(status_code=429, detail="Demo document limit reached")
+        try:
+            replaces_existing = vector_store.exists(req.doc_id)
+        except Exception:
+            replaces_existing = False  # cannot tell: keep the cap, refuse
+        if not replaces_existing:
+            raise HTTPException(status_code=429, detail="Demo document limit reached")
     vector = embedder.embed(req.text)
     # The real text goes last: metadata {"text": ...} used to silently replace it, so search
     # results showed text that was never embedded.

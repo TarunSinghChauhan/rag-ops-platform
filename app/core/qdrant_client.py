@@ -38,6 +38,16 @@ class VectorStore:
     def count(self) -> int:
         return self.client.count(collection_name=self.collection, exact=True).count
 
+    def exists(self, point_id: int) -> bool:
+        """True when a point with this id is already stored (an upsert would replace it)."""
+        found = self.client.retrieve(
+            collection_name=self.collection,
+            ids=[point_id],
+            with_payload=False,
+            with_vectors=False,
+        )
+        return len(found) > 0
+
     def upsert(self, point_id: int, vector: np.ndarray, payload: dict):
         self.client.upsert(
             collection_name=self.collection,
