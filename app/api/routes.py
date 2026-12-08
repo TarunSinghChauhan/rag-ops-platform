@@ -70,7 +70,14 @@ def query(req: QueryRequest):
 
     cached = cache.get(req.query, req.top_k)
     if cached:
-        return QueryResponse(results=cached["results"], cache_hit=True, drift=drift_result)
+        try:
+            cached_results = [QueryResult(**r) for r in cached["results"]]
+        except (KeyError, TypeError, ValueError):
+            # Valid JSON but not a result list (an entry from another version, or damaged).
+            # Fall through and recompute: that also overwrites the bad entry below.
+            cache.mark_unusable()
+        else:
+            return QueryResponse(results=cached_results, cache_hit=True, drift=drift_result)
 
     hits = vector_store.search(vector, top_k=req.top_k)
     results = [

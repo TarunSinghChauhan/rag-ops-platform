@@ -43,10 +43,24 @@ class QueryCache:
         except redis.RedisError:
             return None  # cache outage should never break a query
         if raw:
+            try:
+                value = json.loads(raw)
+            except ValueError:
+                # A truncated or foreign value under our key. It used to raise out of get() and
+                # fail the query with a 500 on every repeat until the TTL expired. Treat it as
+                # a miss; the fresh result stored afterwards overwrites it.
+                self.misses += 1
+                return None
             self.hits += 1
-            return json.loads(raw)
+            return value
         self.misses += 1
         return None
+
+    def mark_unusable(self) -> None:
+        """The caller could not use a value get() returned as a hit: count it as a miss."""
+        if self.hits:
+            self.hits -= 1
+        self.misses += 1
 
     def set(self, query: str, result: dict, top_k: int = 5):
         try:
