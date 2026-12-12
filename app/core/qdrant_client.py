@@ -35,6 +35,10 @@ class VectorStore:
                 vectors_config=VectorParams(size=self.dim, distance=Distance.COSINE),
             )
 
+    def ping(self) -> None:
+        """Raises if Qdrant cannot be reached."""
+        self.client.get_collections()
+
     def count(self) -> int:
         return self.client.count(collection_name=self.collection, exact=True).count
 

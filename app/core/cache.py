@@ -56,6 +56,10 @@ class QueryCache:
         self.misses += 1
         return None
 
+    def ping(self) -> None:
+        """Raises if Redis cannot be reached."""
+        self.client.ping()
+
     def mark_unusable(self) -> None:
         """The caller could not use a value get() returned as a hit: count it as a miss."""
         if self.hits:
