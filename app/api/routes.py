@@ -1,6 +1,7 @@
 import os
 import numpy as np
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 
 from app.core.embedder import NgramEmbedder
 from app.core.qdrant_client import VectorStore
@@ -97,4 +98,20 @@ def drift_events():
 
 @router.get("/health")
 def health():
-    return {"status": "ok"}
+    """Reports whether the dependencies answer, instead of a constant "ok".
+
+    Qdrant is required (no search or indexing without it), so an unreachable Qdrant is a 503.
+    Redis only backs the cache and queries still work without it, so that is "degraded" (200).
+    """
+    deps = {"qdrant": "ok", "redis": "ok"}
+    try:
+        vector_store.ping()
+    except Exception:
+        deps["qdrant"] = "unreachable"
+    try:
+        cache.ping()
+    except Exception:
+        deps["redis"] = "unreachable"
+    if deps["qdrant"] != "ok":
+        return JSONResponse(status_code=503, content={"status": "unavailable", **deps})
+    return {"status": "ok" if deps["redis"] == "ok" else "degraded", **deps}

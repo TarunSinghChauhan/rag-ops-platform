@@ -22,9 +22,11 @@ def test_root_returns_welcome_message(client):
 
 
 def test_health_returns_ok(client):
-    resp = client.get("/health")
+    # /health used to be a constant {"status": "ok"}; it now reports the dependencies.
+    with patch.object(routes_module.vector_store, "ping"), patch.object(routes_module.cache, "ping"):
+        resp = client.get("/health")
     assert resp.status_code == 200
-    assert resp.json() == {"status": "ok"}
+    assert resp.json() == {"status": "ok", "qdrant": "ok", "redis": "ok"}
 
 
 def test_index_document_embeds_and_upserts(client):
