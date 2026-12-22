@@ -29,6 +29,10 @@ class QueryCache:
         self.ttl = ttl_seconds
         self.hits = 0
         self.misses = 0
+        # Bumped by every invalidate(). A query reads it before searching and only caches its
+        # answer if it is unchanged afterwards (see set), so an answer computed from the corpus
+        # as it was before an /index cannot be cached after that /index has cleared the cache.
+        self._generation = 0
 
     @staticmethod
     def _key(query: str, top_k: int = 5) -> str:
@@ -56,6 +60,11 @@ class QueryCache:
         self.misses += 1
         return None
 
+    @property
+    def generation(self) -> int:
+        """Changes whenever the cache is invalidated (this process only)."""
+        return self._generation
+
     def ping(self) -> None:
         """Raises if Redis cannot be reached."""
         self.client.ping()
@@ -66,7 +75,12 @@ class QueryCache:
             self.hits -= 1
         self.misses += 1
 
-    def set(self, query: str, result: dict, top_k: int = 5):
+    def set(self, query: str, result: dict, top_k: int = 5, if_generation: int | None = None):
+        """Cache a result. With if_generation, skip it when the cache was invalidated since the
+        caller read that generation: the result may then describe the old corpus, and a stale
+        entry would be served for the whole TTL (an hour by default)."""
+        if if_generation is not None and if_generation != self._generation:
+            return
         try:
             self.client.setex(self._key(query, top_k), self.ttl, json.dumps(result))
         except redis.RedisError:
@@ -80,6 +94,7 @@ class QueryCache:
         would not show up in any query that had been asked before. Only keys under this
         cache's own prefix are touched. A Redis outage is not an error here, same as get/set.
         """
+        self._generation += 1  # first, so a query already searching sees that it is out of date
         removed = 0
         batch: list[str] = []
         try:
