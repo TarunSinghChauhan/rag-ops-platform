@@ -80,6 +80,9 @@ def query(req: QueryRequest):
         else:
             return QueryResponse(results=cached_results, cache_hit=True, drift=drift_result)
 
+    # Read before searching: if /index invalidates the cache while this search is running, the
+    # results below may predate that change and must not be cached (see QueryCache.set).
+    generation = cache.generation
     hits = vector_store.search(vector, top_k=req.top_k)
     results = [
         QueryResult(doc_id=h.id, score=h.score, payload=h.payload or {})
@@ -87,7 +90,8 @@ def query(req: QueryRequest):
     ]
 
     response = QueryResponse(results=results, cache_hit=False, drift=drift_result)
-    cache.set(req.query, {"results": [r.model_dump() for r in results]}, req.top_k)
+    cache.set(req.query, {"results": [r.model_dump() for r in results]}, req.top_k,
+              if_generation=generation)
     return response
 
 
