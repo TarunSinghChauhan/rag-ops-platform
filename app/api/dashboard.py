@@ -63,8 +63,8 @@ def dashboard():
 def metrics():
     window_n = len(_drift_detector.window)
     similarity = None
-    if window_n and _drift_detector.baseline_ready:
-        current = np.mean(np.stack(_drift_detector.window), axis=0)
+    current = _drift_detector.current_centroid()
+    if current is not None and _drift_detector.baseline_ready:
         similarity = round(cosine_similarity(_drift_detector.baseline_centroid, current), 4)
     try:
         docs = vector_store.count()
@@ -78,7 +78,9 @@ def metrics():
             "threshold": _drift_detector.threshold,
             "window_size": window_n,
             "events": _drift_detector.total_events,
-            "history": [round(float(x), 4) for x in drift_history],
+            # list() copies in one step; looping over the deque itself while /query appends
+            # to it raises "deque mutated during iteration".
+            "history": [round(float(x), 4) for x in list(drift_history)],
         },
         "retrieval": {k: _eval_result[k] for k in ("k", "hit_at_5", "hits", "total")},
         "documents": docs,
@@ -104,7 +106,6 @@ def simulate_drift():
 
 @dash_router.post("/reset-drift")
 def reset_drift():
-    _drift_detector.window.clear()
-    _drift_detector.clear_events()
+    _drift_detector.reset()
     drift_history.clear()
     return {"status": "reset"}
