@@ -6,6 +6,7 @@ centroid against a baseline centroid (computed at index time) using cosine
 similarity. When similarity falls below a threshold, a drift event fires and
 callers can trigger automated re-indexing.
 """
+import threading
 from collections import deque
 import numpy as np
 
@@ -36,6 +37,12 @@ class DriftDetector:
         self.max_events = max_events
         self.drift_events: list[dict] = []
         self.total_events = 0
+        # The endpoints are plain `def` functions, so FastAPI runs them on a thread pool and
+        # several requests reach this object at once. Iterating the window while another
+        # thread appends to it raises "deque mutated during iteration" (a 500 on /query),
+        # and `total_events += 1` is not atomic. Everything that changes or reads the window,
+        # the events or the baseline goes through this lock.
+        self._lock = threading.Lock()
 
     @property
     def baseline_ready(self) -> bool:
@@ -43,6 +50,10 @@ class DriftDetector:
         return float(np.linalg.norm(self.baseline_centroid)) > 0
 
     def add_embedding(self, vector: np.ndarray) -> dict:
+        with self._lock:
+            return self._add_embedding(vector)
+
+    def _add_embedding(self, vector: np.ndarray) -> dict:
         self.window.append(vector)
         warming_up = len(self.window) < self.min_samples
 
@@ -81,8 +92,23 @@ class DriftDetector:
 
     def clear_events(self):
         """Forget recorded drift events and the running total (used by the demo reset)."""
-        self.drift_events.clear()
-        self.total_events = 0
+        with self._lock:
+            self.drift_events.clear()
+            self.total_events = 0
+
+    def reset(self):
+        """Empty the window and forget the events, as one step (used by the demo reset)."""
+        with self._lock:
+            self.window.clear()
+            self.drift_events.clear()
+            self.total_events = 0
+
+    def current_centroid(self) -> np.ndarray | None:
+        """Mean of the embeddings in the window right now, or None when the window is empty."""
+        with self._lock:
+            if not self.window:
+                return None
+            return np.mean(np.stack(self.window), axis=0)
 
     def reindex_baseline(self) -> bool:
         """Call after re-indexing to reset baseline to the current window centroid.
@@ -90,7 +116,8 @@ class DriftDetector:
         Returns False (and changes nothing) when the window is empty, so callers can tell
         a real reset from a no-op.
         """
-        if not self.window:
-            return False
-        self.baseline_centroid = np.mean(np.stack(self.window), axis=0)
-        return True
+        with self._lock:
+            if not self.window:
+                return False
+            self.baseline_centroid = np.mean(np.stack(self.window), axis=0)
+            return True
