@@ -39,15 +39,24 @@ def run_eval(k: int = 5) -> dict:
 
 
 def seed_if_empty():
-    """Index the sample corpus once, set the drift baseline, and run the Hit@5 eval."""
+    """Make sure every sample document is indexed, set the drift baseline, run the Hit@5 eval.
+
+    Only documents that are missing are added; a sample document that is already stored (even
+    one a visitor has since re-indexed with their own text) is left alone.
+    """
     # The baseline needs no database, so set it first. It used to be set after the Qdrant calls
     # in the same try block, so a Qdrant outage at startup left it as the zero placeholder and
     # every query was then reported as drift.
     vectors = np.stack([embedder.embed(q) for q in BASELINE_QUERIES])
     _drift_detector.baseline_centroid = vectors.mean(axis=0)
     try:
-        if vector_store.count() == 0:
-            for doc_id, text in SEED_DOCS:
+        # This used to seed only when the collection was completely empty. The documents go in one
+        # request at a time, so a Qdrant hiccup part-way left some of them stored, and every later
+        # start then saw a non-empty collection and skipped seeding: the demo corpus stayed
+        # incomplete for good and the Hit@5 eval stayed low with nothing saying why.
+        present = vector_store.existing_ids([doc_id for doc_id, _ in SEED_DOCS])
+        for doc_id, text in SEED_DOCS:
+            if doc_id not in present:
                 vector_store.upsert(doc_id, embedder.embed(text), {"text": text, "source": "seed"})
         run_eval()
     except Exception as exc:
