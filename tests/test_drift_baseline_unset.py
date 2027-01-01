@@ -83,13 +83,13 @@ def test_baseline_is_set_even_when_the_vector_store_is_down(monkeypatch, zeroed_
     def down():
         raise RuntimeError("qdrant unreachable")
 
-    monkeypatch.setattr(dashboard.vector_store, "count", down)
+    monkeypatch.setattr(dashboard.vector_store, "existing_ids", lambda ids: down())
     dashboard.seed_if_empty()
     assert zeroed_detector.baseline_ready is True
 
 
 def test_baseline_is_set_on_a_normal_startup(monkeypatch, zeroed_detector):
-    monkeypatch.setattr(dashboard.vector_store, "count", lambda: 20)
+    monkeypatch.setattr(dashboard.vector_store, "existing_ids", lambda ids: set(range(1, 21)))
     monkeypatch.setattr(dashboard, "run_eval", lambda: None)
     dashboard.seed_if_empty()
     assert zeroed_detector.baseline_ready is True

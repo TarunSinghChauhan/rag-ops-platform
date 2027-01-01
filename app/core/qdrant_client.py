@@ -52,6 +52,16 @@ class VectorStore:
         )
         return len(found) > 0
 
+    def existing_ids(self, point_ids: list[int]) -> set[int]:
+        """The subset of these ids that is already stored (one request for all of them)."""
+        found = self.client.retrieve(
+            collection_name=self.collection,
+            ids=list(point_ids),
+            with_payload=False,
+            with_vectors=False,
+        )
+        return {p.id for p in found}
+
     def upsert(self, point_id: int, vector: np.ndarray, payload: dict):
         self.client.upsert(
             collection_name=self.collection,
